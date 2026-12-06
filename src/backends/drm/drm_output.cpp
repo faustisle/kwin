@@ -312,6 +312,13 @@ std::expected<void, OutputError> DrmOutput::testPresentation(const std::shared_p
             m_pipeline->setPresentationMode(PresentationMode::VSync);
         }
     }
+    if (!nonPrimaryEnabled && (frame->presentationMode() == PresentationMode::Async || frame->presentationMode() == PresentationMode::AdaptiveAsync)) {
+        // Async commits only change the primary plane FB_ID, so the full atomic
+        // test is redundant here. The actual commit validates the state, and
+        // DrmCommitThread retries synchronously if the kernel rejects the async
+        // flag. Skipping the test removes an ioctl from the latency-critical path.
+        return {};
+    }
     auto ret = m_pipeline->testPresent(frame);
     if (!ret && frame->presentationMode() == PresentationMode::AdaptiveAsync) {
         // tearing can fail in various circumstances, but vrr shouldn't

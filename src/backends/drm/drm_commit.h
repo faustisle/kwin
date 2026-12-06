@@ -44,6 +44,7 @@ public:
     DrmGpu *gpu() const;
     virtual void pageFlipped(std::chrono::nanoseconds timestamp) = 0;
     void setDefunct();
+    void unregisterPageflip();
 
     static DrmCommit *take(uintptr_t id);
 
@@ -78,6 +79,7 @@ public:
     void addBuffer(DrmPlane *plane, const std::shared_ptr<DrmFramebuffer> &buffer, const std::shared_ptr<OutputFrame> &frame);
     void setVrr(DrmCrtc *crtc, bool vrr);
     void setPresentationMode(PresentationMode mode);
+    void dropTearing();
 
     std::expected<void, OutputError> test();
     std::expected<void, OutputError> testAllowModeset();

@@ -62,6 +62,15 @@ uintptr_t DrmCommit::registerPageflip()
     return *m_id;
 }
 
+void DrmCommit::unregisterPageflip()
+{
+    std::lock_guard lock(s_commitsMutex);
+    if (m_id) {
+        s_commits.remove(*m_id);
+        m_id.reset();
+    }
+}
+
 DrmCommit *DrmCommit::take(uintptr_t id)
 {
     std::lock_guard lock(s_commitsMutex);
@@ -149,6 +158,15 @@ void DrmAtomicCommit::setVrr(DrmCrtc *crtc, bool vrr)
 void DrmAtomicCommit::setPresentationMode(PresentationMode mode)
 {
     m_mode = mode;
+}
+
+void DrmAtomicCommit::dropTearing()
+{
+    if (m_mode == PresentationMode::Async) {
+        m_mode = PresentationMode::VSync;
+    } else if (m_mode == PresentationMode::AdaptiveAsync) {
+        m_mode = PresentationMode::AdaptiveSync;
+    }
 }
 
 std::expected<void, OutputError> DrmAtomicCommit::test()

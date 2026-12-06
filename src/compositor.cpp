@@ -907,9 +907,22 @@ void Compositor::composite(RenderLoop *renderLoop)
     }
     const QList<OutputLayer *> outputLayersForSetup = forceTearingActive ? allOutputLayers : allowedOutputLayers;
 
-    const QList<Item *> layerCandidates = forceTearingActive
-        ? QList<Item *>{scene->containerItem()}
-        : scene->layerCandidates(allowedOutputLayers.size());
+    QList<Item *> layerCandidates;
+    if (forceTearingActive) {
+        // Allow direct scanout only for a single fullscreen surface, with the
+        // cursor hidden, so the async flip still contains everything visible.
+        // Anything else is composed into the primary framebuffer.
+        const QList<Item *> scanoutCandidates = scene->layerCandidates(1);
+        if (scanoutCandidates.size() == 1
+            && qobject_cast<SurfaceItem *>(scanoutCandidates.front())
+            && scanoutCandidates.front()->mapToView(scanoutCandidates.front()->boundingRect(), primaryView).contains(primaryView->viewport())) {
+            layerCandidates = scanoutCandidates;
+        } else {
+            layerCandidates = {scene->containerItem()};
+        }
+    } else {
+        layerCandidates = scene->layerCandidates(allowedOutputLayers.size());
+    }
     auto idealLayerAssignments = assignLayers(primaryView, layerCandidates, allowedOutputLayers);
 
     // fallback 1

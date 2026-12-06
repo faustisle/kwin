@@ -154,7 +154,18 @@ void DrmCommitThread::submit()
 {
     DrmAtomicCommit *commit = m_commits.front().get();
     const auto vrr = commit->isVrr();
-    const auto success = commit->commit();
+    auto success = commit->commit();
+    if (!success && commit->isTearing()) {
+        // A driver may reject the async flag for a frame that the test accepted.
+        // Retry it as a normal synchronized flip instead of dropping the frame.
+        const QString originalError = success.error().message;
+        commit->unregisterPageflip();
+        commit->dropTearing();
+        success = commit->commit();
+        if (success) {
+            qCWarning(KWIN_DRM, "Async commit failed, retried synchronously: %s", qPrintable(originalError));
+        }
+    }
     if (success) {
         m_vrr = vrr.value_or(m_vrr);
         m_tearing = commit->isTearing();
@@ -351,6 +362,12 @@ void DrmCommitThread::addCommit(std::unique_ptr<DrmAtomicCommit> &&commit)
     }
     m_targetPageflipTime = std::max(m_targetPageflipTime, newTarget);
     m_commits.back()->setDeadline(m_targetPageflipTime - m_safetyMargin);
+    if (tearing && !m_committed && m_commits.size() == 1 && m_commits.front()->areBuffersReadable()) {
+        // Tearing is latency critical. KMS commits are non-blocking, so submit
+        // directly from the render thread instead of waking the commit thread.
+        // This mirrors the immediate path used by other tearing compositors.
+        submit();
+    }
     m_commitPending.notify_all();
 }
 
