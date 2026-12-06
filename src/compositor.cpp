@@ -613,6 +613,7 @@ std::pair<QList<Compositor::LayerData>, std::expected<void, OutputError>> Compos
                                                                                                   const QList<OutputLayer *> &outputLayers,
                                                                                                   const std::unordered_map<OutputLayer *, Item *> &assignments,
                                                                                                   const std::shared_ptr<OutputFrame> &frame,
+                                                                                                  bool forceDisableNonPrimary,
                                                                                                   std::unordered_set<OutputLayer *> &toUpdate)
 {
     QList<OutputLayer *> unusedOutputLayers = outputLayers;
@@ -730,7 +731,7 @@ std::pair<QList<Compositor::LayerData>, std::expected<void, OutputError>> Compos
         timers.erase(layer);
         const bool wasEnabled = layer->isEnabled();
         layer->setEnabled(false);
-        if (wasEnabled) {
+        if (wasEnabled || (forceDisableNonPrimary && layer->type() != OutputLayerType::Primary)) {
             toUpdate.insert(layer);
         }
     }
@@ -851,6 +852,13 @@ void Compositor::composite(RenderLoop *renderLoop)
     const bool tearingCapable = output->capabilities() & BackendOutput::Capability::Tearing;
     // Global tearing overrides the normal fullscreen / window-rule / protocol based eligibility.
     const bool forceTearingActive = tearingCapable && (options->forceTearing() || s_forceTearingEnv);
+    const bool forceTearingWasActive = m_forceTearingOutputs.contains(renderLoop);
+    const bool forceTearingTransition = forceTearingActive && !forceTearingWasActive;
+    if (forceTearingActive) {
+        m_forceTearingOutputs.insert(renderLoop);
+    } else {
+        m_forceTearingOutputs.erase(renderLoop);
+    }
     renderLoop->setRepaintDriverEnabled(!forceTearingActive);
     const bool tearing = forceTearingActive || (tearingCapable && options->allowTearing() && activeFullscreenItem && activeWindow->wantsTearing(isTearingRequested(activeFullscreenItem)));
     if (vrr) {
@@ -923,7 +931,7 @@ void Compositor::composite(RenderLoop *renderLoop)
 
     std::unordered_set<OutputLayer *> toUpdate;
     auto [layers, result] = setupLayers(primaryView, logicalOutput, output, outputLayersForSetup,
-                                        *idealLayerAssignments, frame, toUpdate);
+                                        *idealLayerAssignments, frame, forceTearingTransition, toUpdate);
 
     // test and downgrade the configuration until the test is successful
     if (!result) {
@@ -934,7 +942,7 @@ void Compositor::composite(RenderLoop *renderLoop)
         if (!fallback1) {
             idealLayerAssignments = assignLayers(primaryView, scenePlusCursor, allowedOutputLayers);
             std::tie(layers, result) = setupLayers(primaryView, logicalOutput, output, outputLayersForSetup,
-                                                   *idealLayerAssignments, frame, toUpdate);
+                                                   *idealLayerAssignments, frame, forceTearingTransition, toUpdate);
         }
 
         // if this still doesn't work, fall back to primary only
@@ -942,7 +950,7 @@ void Compositor::composite(RenderLoop *renderLoop)
         if (!result && !fallback2) {
             idealLayerAssignments = assignLayers(primaryView, sceneOnly, allowedOutputLayers);
             std::tie(layers, result) = setupLayers(primaryView, logicalOutput, output, outputLayersForSetup,
-                                                   *idealLayerAssignments, frame, toUpdate);
+                                                   *idealLayerAssignments, frame, forceTearingTransition, toUpdate);
         }
     }
 
@@ -1000,7 +1008,7 @@ void Compositor::composite(RenderLoop *renderLoop)
         });
         if (!fallback1) {
             idealLayerAssignments = assignLayers(primaryView, scenePlusCursor, allowedOutputLayers);
-            std::tie(layers, result) = setupLayers(primaryView, logicalOutput, output, outputLayersForSetup, *idealLayerAssignments, frame, toUpdate);
+            std::tie(layers, result) = setupLayers(primaryView, logicalOutput, output, outputLayersForSetup, *idealLayerAssignments, frame, forceTearingTransition, toUpdate);
             result = result.and_then(renderLayers).and_then(present);
         }
 
@@ -1008,7 +1016,7 @@ void Compositor::composite(RenderLoop *renderLoop)
         const bool fallback2 = layers.size() == 1 && layers.front().view == primaryView;
         if (!result && !fallback2) {
             idealLayerAssignments = assignLayers(primaryView, sceneOnly, allowedOutputLayers);
-            std::tie(layers, result) = setupLayers(primaryView, logicalOutput, output, outputLayersForSetup, *idealLayerAssignments, frame, toUpdate);
+            std::tie(layers, result) = setupLayers(primaryView, logicalOutput, output, outputLayersForSetup, *idealLayerAssignments, frame, forceTearingTransition, toUpdate);
             result = result.and_then(renderLayers).and_then(present);
             if (result && !fallback1) {
                 // Disabling the cursor layer helped... so disable it permanently,
@@ -1058,6 +1066,7 @@ void Compositor::handleOutputsChanged()
     m_overlayTimers.clear();
     m_overlayViews.clear();
     m_primaryViews.clear();
+    m_forceTearingOutputs.clear();
     const auto outputs = kwinApp()->outputBackend()->outputs();
     for (BackendOutput *output : outputs) {
         if (LogicalOutput *logicalOutput = workspace()->findOutput(output)) {
@@ -1085,6 +1094,7 @@ void Compositor::removeOutput(BackendOutput *output)
     m_overlayViews.erase(output->renderLoop());
     m_primaryViews.erase(output->renderLoop());
     m_brokenCursors.erase(output->renderLoop());
+    m_forceTearingOutputs.erase(output->renderLoop());
 }
 
 void Compositor::assignOutputLayers(LogicalOutput *logicalOutput, BackendOutput *backendOutput)

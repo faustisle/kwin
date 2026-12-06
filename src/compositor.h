@@ -121,6 +121,7 @@ protected:
                                                                                           const QList<OutputLayer *> &outputLayers,
                                                                                           const std::unordered_map<OutputLayer *, Item *> &assignments,
                                                                                           const std::shared_ptr<OutputFrame> &frame,
+                                                                                          bool forceDisableNonPrimary,
                                                                                           std::unordered_set<OutputLayer *> &toUpdate);
 
     State m_state = State::Off;
@@ -129,6 +130,7 @@ protected:
     std::unordered_map<RenderLoop *, std::unordered_map<OutputLayer *, std::unique_ptr<ItemView>>> m_overlayViews;
     std::unordered_map<RenderLoop *, std::unordered_map<OutputLayer *, std::unique_ptr<QTimer>>> m_overlayTimers;
     std::unordered_set<RenderLoop *> m_brokenCursors;
+    std::unordered_set<RenderLoop *> m_forceTearingOutputs;
     std::optional<bool> m_allowOverlaysEnv;
     RenderLoopDrivenQAnimationDriver *m_renderLoopDrivenAnimationDriver;
     RenderDevice *m_primaryDevice = nullptr;
