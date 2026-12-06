@@ -851,6 +851,7 @@ void Compositor::composite(RenderLoop *renderLoop)
     const bool tearingCapable = output->capabilities() & BackendOutput::Capability::Tearing;
     // Global tearing overrides the normal fullscreen / window-rule / protocol based eligibility.
     const bool forceTearingActive = tearingCapable && (options->forceTearing() || s_forceTearingEnv);
+    renderLoop->setRepaintDriverEnabled(!forceTearingActive);
     const bool tearing = forceTearingActive || (tearingCapable && options->allowTearing() && activeFullscreenItem && activeWindow->wantsTearing(isTearingRequested(activeFullscreenItem)));
     if (vrr) {
         frame->setPresentationMode(tearing ? PresentationMode::AdaptiveAsync : PresentationMode::AdaptiveSync);

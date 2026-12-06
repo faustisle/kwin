@@ -57,6 +57,7 @@ public:
 
     PresentationMode presentationMode = PresentationMode::VSync;
     int maxPendingFrameCount = 1;
+    bool repaintDriverEnabled = true;
 
     QBasicTimer delayedVrrTimer;
 };

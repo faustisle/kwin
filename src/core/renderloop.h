@@ -99,6 +99,12 @@ public:
 
     void setPresentationMode(PresentationMode mode);
 
+    /**
+     * Enables or disables active-window repaint-driver throttling.
+     * Global tearing needs every cursor/desktop update to repaint immediately.
+     */
+    void setRepaintDriverEnabled(bool enabled);
+
     void setMaxPendingFrameCount(uint32_t maxCount);
 
     /**

@@ -314,7 +314,7 @@ void RenderLoop::scheduleRepaint(Item *item, OutputLayer *outputLayer, std::opti
 
 Item *RenderLoop::repaintDriver() const
 {
-    if (Q_UNLIKELY(!workspace())) {
+    if (Q_UNLIKELY(!workspace()) || !d->repaintDriverEnabled) {
         return nullptr;
     }
 
@@ -364,6 +364,11 @@ void RenderLoop::setPresentationMode(PresentationMode mode)
         qCDebug(KWIN_CORE) << "Changed presentation mode to" << mode;
     }
     d->presentationMode = mode;
+}
+
+void RenderLoop::setRepaintDriverEnabled(bool enabled)
+{
+    d->repaintDriverEnabled = enabled;
 }
 
 void RenderLoop::setMaxPendingFrameCount(uint32_t maxCount)
