@@ -387,6 +387,8 @@ void Compositor::gpuResetDetected()
     m_resetTimer->start();
 }
 
+static const bool s_forceTearingEnv = environmentVariableBoolValue("KWIN_FORCE_TEARING").value_or(false);
+
 static bool isTearingRequested(const Item *item)
 {
     if (item->presentationHint() == PresentationModeHint::Async) {
@@ -726,9 +728,11 @@ std::pair<QList<Compositor::LayerData>, std::expected<void, OutputError>> Compos
     for (OutputLayer *layer : unusedOutputLayers) {
         overlayViews.erase(layer);
         timers.erase(layer);
+        const bool wasEnabled = layer->isEnabled();
         layer->setEnabled(false);
-        // TODO only add the layer to `toUpdate` when necessary
-        toUpdate.insert(layer);
+        if (wasEnabled) {
+            toUpdate.insert(layer);
+        }
     }
 
     // If a single layer covers the whole output, try to move the trailing encode of its color
@@ -775,6 +779,14 @@ std::pair<QList<Compositor::LayerData>, std::expected<void, OutputError>> Compos
                                               .message = QStringLiteral("preparing rendering failed"),
                                           }));
         }
+    }
+    const bool nonPrimaryLayerUpdate = std::ranges::any_of(toUpdate, [](OutputLayer *layer) {
+        return layer->type() != OutputLayerType::Primary;
+    });
+    if (nonPrimaryLayerUpdate && (frame->presentationMode() == PresentationMode::Async || frame->presentationMode() == PresentationMode::AdaptiveAsync)) {
+        // The kernel rejects async commits that touch non-primary planes. Disable them
+        // with one synchronized commit before switching the output to async presentation.
+        frame->setPresentationMode(frame->presentationMode() == PresentationMode::AdaptiveAsync ? PresentationMode::AdaptiveSync : PresentationMode::VSync);
     }
     return std::make_pair(layers, backendOutput->testPresentation(frame));
 }
@@ -836,7 +848,10 @@ void Compositor::composite(RenderLoop *renderLoop)
 
     const bool wantsAdaptiveSync = activeWindow && activeWindow->frameGeometry().intersects(primaryView->viewport()) && activeWindow->wantsAdaptiveSync();
     const bool vrr = (output->capabilities() & BackendOutput::Capability::Vrr) && (output->vrrPolicy() == VrrPolicy::Always || (output->vrrPolicy() == VrrPolicy::Automatic && wantsAdaptiveSync));
-    const bool tearing = (output->capabilities() & BackendOutput::Capability::Tearing) && options->allowTearing() && activeFullscreenItem && activeWindow->wantsTearing(isTearingRequested(activeFullscreenItem));
+    const bool tearingCapable = output->capabilities() & BackendOutput::Capability::Tearing;
+    // Global tearing overrides the normal fullscreen / window-rule / protocol based eligibility.
+    const bool forceTearingActive = tearingCapable && (options->forceTearing() || s_forceTearingEnv);
+    const bool tearing = forceTearingActive || (tearingCapable && options->allowTearing() && activeFullscreenItem && activeWindow->wantsTearing(isTearingRequested(activeFullscreenItem)));
     if (vrr) {
         frame->setPresentationMode(tearing ? PresentationMode::AdaptiveAsync : PresentationMode::AdaptiveSync);
     } else {
@@ -861,17 +876,31 @@ void Compositor::composite(RenderLoop *renderLoop)
         frame->setArtificialHdrHeadroom(1);
     }
 
-    QList<OutputLayer *> unusedOutputLayers = output->compatibleOutputLayers();
+    const QList<OutputLayer *> allOutputLayers = output->compatibleOutputLayers();
 
     const bool overlaysAllowed = m_allowOverlaysEnv.value_or(output->recommendsOverlayUse());
-    QList<OutputLayer *> allowedOutputLayers = unusedOutputLayers | std::views::filter([this, renderLoop, overlaysAllowed](OutputLayer *layer) {
+    QList<OutputLayer *> allowedOutputLayers = allOutputLayers | std::views::filter([this, renderLoop, overlaysAllowed](OutputLayer *layer) {
         return (!m_brokenCursors.contains(renderLoop) || layer->type() != OutputLayerType::CursorOnly)
             && (overlaysAllowed || layer->type() != OutputLayerType::GenericLayer);
     }) | std::ranges::to<QList>();
     std::ranges::sort(allowedOutputLayers, [](OutputLayer *left, OutputLayer *right) {
         return left->maxZpos() > right->maxZpos();
     });
-    const QList<Item *> layerCandidates = scene->layerCandidates(allowedOutputLayers.size());
+
+    // With global tearing, everything must be composited into the primary plane.
+    // The DRM backend rejects asynchronous commits that modify any other plane,
+    // and it otherwise downgrades the presentation mode to VSync if a non-primary
+    // plane is active. In particular, this means the cursor is drawn by the scene.
+    if (forceTearingActive) {
+        allowedOutputLayers = allowedOutputLayers | std::views::filter([](OutputLayer *layer) {
+            return layer->type() == OutputLayerType::Primary;
+        }) | std::ranges::to<QList>();
+    }
+    const QList<OutputLayer *> outputLayersForSetup = forceTearingActive ? allOutputLayers : allowedOutputLayers;
+
+    const QList<Item *> layerCandidates = forceTearingActive
+        ? QList<Item *>{scene->containerItem()}
+        : scene->layerCandidates(allowedOutputLayers.size());
     auto idealLayerAssignments = assignLayers(primaryView, layerCandidates, allowedOutputLayers);
 
     // fallback 1
@@ -892,7 +921,7 @@ void Compositor::composite(RenderLoop *renderLoop)
     }
 
     std::unordered_set<OutputLayer *> toUpdate;
-    auto [layers, result] = setupLayers(primaryView, logicalOutput, output, allowedOutputLayers,
+    auto [layers, result] = setupLayers(primaryView, logicalOutput, output, outputLayersForSetup,
                                         *idealLayerAssignments, frame, toUpdate);
 
     // test and downgrade the configuration until the test is successful
@@ -903,7 +932,7 @@ void Compositor::composite(RenderLoop *renderLoop)
         });
         if (!fallback1) {
             idealLayerAssignments = assignLayers(primaryView, scenePlusCursor, allowedOutputLayers);
-            std::tie(layers, result) = setupLayers(primaryView, logicalOutput, output, allowedOutputLayers,
+            std::tie(layers, result) = setupLayers(primaryView, logicalOutput, output, outputLayersForSetup,
                                                    *idealLayerAssignments, frame, toUpdate);
         }
 
@@ -911,7 +940,7 @@ void Compositor::composite(RenderLoop *renderLoop)
         const bool fallback2 = layers.size() == 1 && layers.front().view == primaryView;
         if (!result && !fallback2) {
             idealLayerAssignments = assignLayers(primaryView, sceneOnly, allowedOutputLayers);
-            std::tie(layers, result) = setupLayers(primaryView, logicalOutput, output, allowedOutputLayers,
+            std::tie(layers, result) = setupLayers(primaryView, logicalOutput, output, outputLayersForSetup,
                                                    *idealLayerAssignments, frame, toUpdate);
         }
     }
@@ -970,7 +999,7 @@ void Compositor::composite(RenderLoop *renderLoop)
         });
         if (!fallback1) {
             idealLayerAssignments = assignLayers(primaryView, scenePlusCursor, allowedOutputLayers);
-            std::tie(layers, result) = setupLayers(primaryView, logicalOutput, output, allowedOutputLayers, *idealLayerAssignments, frame, toUpdate);
+            std::tie(layers, result) = setupLayers(primaryView, logicalOutput, output, outputLayersForSetup, *idealLayerAssignments, frame, toUpdate);
             result = result.and_then(renderLayers).and_then(present);
         }
 
@@ -978,7 +1007,7 @@ void Compositor::composite(RenderLoop *renderLoop)
         const bool fallback2 = layers.size() == 1 && layers.front().view == primaryView;
         if (!result && !fallback2) {
             idealLayerAssignments = assignLayers(primaryView, sceneOnly, allowedOutputLayers);
-            std::tie(layers, result) = setupLayers(primaryView, logicalOutput, output, allowedOutputLayers, *idealLayerAssignments, frame, toUpdate);
+            std::tie(layers, result) = setupLayers(primaryView, logicalOutput, output, outputLayersForSetup, *idealLayerAssignments, frame, toUpdate);
             result = result.and_then(renderLayers).and_then(present);
             if (result && !fallback1) {
                 // Disabling the cursor layer helped... so disable it permanently,

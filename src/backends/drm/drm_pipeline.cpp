@@ -189,7 +189,14 @@ std::expected<void, OutputError> DrmPipeline::prepareAtomicCommit(DrmAtomicCommi
         if (!ret) {
             return ret;
         }
+        const bool tearing = m_pending.presentationMode == PresentationMode::Async || m_pending.presentationMode == PresentationMode::AdaptiveAsync;
         for (const auto &layer : m_pending.layers) {
+            if (tearing && layer->type() != OutputLayerType::Primary && !layer->isEnabled()) {
+                // Disabled non-primary planes aren't part of the async commit; including
+                // them makes the kernel reject the commit because not every plane supports
+                // async flips.
+                continue;
+            }
             ret = prepareAtomicPlane(commit, layer->plane(), layer, frame);
             if (!ret) {
                 return ret;

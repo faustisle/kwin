@@ -594,6 +594,19 @@ void Options::setAllowTearing(bool allow)
     }
 }
 
+bool Options::forceTearing() const
+{
+    return m_forceTearing;
+}
+
+void Options::setForceTearing(bool force)
+{
+    if (force != m_forceTearing) {
+        m_forceTearing = force;
+        Q_EMIT forceTearingChanged();
+    }
+}
+
 bool Options::interactiveWindowMoveEnabled() const
 {
     return m_interactiveWindowMoveEnabled;
@@ -736,6 +749,7 @@ void Options::syncFromKcfgc()
     setElectricBorderCornerRatio(m_settings->electricBorderCornerRatio());
     setElectricBorderAllScreenCorner(m_settings->electricBorderAllScreenCorner());
     setAllowTearing(m_settings->allowTearing());
+    setForceTearing(m_settings->forceTearing());
     setInteractiveWindowMoveEnabled(m_settings->interactiveWindowMoveEnabled());
     setOverlayVirtualKeyboardOnWindows(m_settings->overlayVirtualKeyboardOnWindows());
     setDoubleClickBorderToMaximize(m_settings->doubleClickBorderToMaximize());

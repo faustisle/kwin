@@ -182,6 +182,7 @@ class KWIN_EXPORT Options : public QObject
      * -1 = auto
      */
     Q_PROPERTY(bool allowTearing READ allowTearing WRITE setAllowTearing NOTIFY allowTearingChanged)
+    Q_PROPERTY(bool forceTearing READ forceTearing WRITE setForceTearing NOTIFY forceTearingChanged)
     Q_PROPERTY(bool interactiveWindowMoveEnabled READ interactiveWindowMoveEnabled WRITE setInteractiveWindowMoveEnabled NOTIFY interactiveWindowMoveEnabledChanged)
     Q_PROPERTY(Qt::Corner pictureInPictureHomeCorner READ pictureInPictureHomeCorner WRITE setPictureInPictureHomeCorner NOTIFY pictureInPictureHomeCornerChanged)
     Q_PROPERTY(int pictureInPictureMargin READ pictureInPictureMargin WRITE setPictureInPictureMargin NOTIFY pictureInPictureMarginChanged)
@@ -651,6 +652,7 @@ public:
     double animationTimeFactor() const;
 
     bool allowTearing() const;
+    bool forceTearing() const;
     bool interactiveWindowMoveEnabled() const;
     bool overlayVirtualKeyboardOnWindows() const;
 
@@ -715,6 +717,7 @@ public:
     void setBorderlessMaximizedWindows(bool borderlessMaximizedWindows);
     void setKillPingTimeout(int killPingTimeout);
     void setAllowTearing(bool allow);
+    void setForceTearing(bool force);
     void setInteractiveWindowMoveEnabled(bool set);
     void setOverlayVirtualKeyboardOnWindows(bool overlay);
 
@@ -890,6 +893,7 @@ Q_SIGNALS:
     void animationSpeedChanged();
     void configChanged();
     void allowTearingChanged();
+    void forceTearingChanged();
     void interactiveWindowMoveEnabledChanged();
     void pictureInPictureHomeCornerChanged();
     void pictureInPictureMarginChanged();
@@ -959,6 +963,7 @@ private:
     bool condensed_title;
 
     bool m_allowTearing = true;
+    bool m_forceTearing = false;
     bool m_interactiveWindowMoveEnabled = true;
     bool m_overlayVirtualKeyboardOnWindows = false;
     bool m_doubleClickBorderToMaximize = true;

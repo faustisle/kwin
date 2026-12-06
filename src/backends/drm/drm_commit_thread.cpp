@@ -91,7 +91,7 @@ DrmCommitThread::DrmCommitThread(DrmGpu *gpu, const QString &name)
             optimizeCommits(m_targetPageflipTime);
             if (!m_commits.front()->isReadyFor(m_targetPageflipTime)) {
                 // no commit is ready yet, reschedule
-                if (m_vrr || m_tearing) {
+                if (m_vrr || m_tearing || m_commits.front()->isTearing()) {
                     m_targetPageflipTime += 50us;
                 } else {
                     m_targetPageflipTime += m_minVblankInterval;
@@ -336,10 +336,13 @@ DrmCommitThread::~DrmCommitThread()
 void DrmCommitThread::addCommit(std::unique_ptr<DrmAtomicCommit> &&commit)
 {
     std::unique_lock lock(m_mutex);
+    const bool tearing = commit->isTearing();
     m_commits.push_back(std::move(commit));
     const auto now = std::chrono::steady_clock::now();
     TimePoint newTarget;
-    if (m_tearing) {
+    if (tearing || m_tearing) {
+        // tearing pageflips happen as soon as possible, and the first tearing
+        // commit shouldn't wait for the next vblank either
         newTarget = now;
     } else if (m_vrr && now >= m_lastPageflip + m_minVblankInterval) {
         newTarget = now;
