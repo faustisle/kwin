@@ -99,6 +99,57 @@ select **Plasma (Global Tearing)** in the login manager.
 For a session-scoped setup, keep `ForceTearing=false` in `kwinrc` so normal
 Plasma sessions do not enable global tearing.
 
+### AeroThemePlasma session
+
+AeroThemePlasma installs its own launcher at `/usr/bin/startatp-wayland` and a
+session entry at `/usr/share/wayland-sessions/aerothemeplasma.desktop`. Create a
+wrapper that keeps Aero's environment but enables global tearing:
+
+```sh
+#!/bin/sh
+export KWIN_FORCE_TEARING=1
+export XDG_SESSION_TYPE=wayland
+export XDG_CURRENT_DESKTOP=KDE
+
+# Avoid inheriting the greeter's display variables, which can make KWin choose
+# the Wayland or X11 backend instead of DRM during the session switch.
+unset WAYLAND_DISPLAY
+unset DISPLAY
+
+exec /usr/bin/startatp-wayland "$@"
+```
+
+Install it:
+
+```sh
+sudo install -m 0755 /path/to/startatp-tearing /usr/local/bin/startatp-tearing
+```
+
+Back up the original Aero session entry and replace it:
+
+```sh
+sudo cp -a /usr/share/wayland-sessions/aerothemeplasma.desktop \
+    /usr/share/wayland-sessions/aerothemeplasma.desktop.orig
+```
+
+```ini
+[Desktop Entry]
+Type=Application
+Name=AeroThemePlasma (Global Tearing)
+Comment=KDE Plasma running AeroThemePlasma with KWin global tearing
+Exec=/usr/local/bin/startatp-tearing
+TryExec=/usr/local/bin/startatp-tearing
+DesktopNames=KDE
+X-KDE-PluginInfo-Version=6.8.0
+```
+
+Save it as `/usr/share/wayland-sessions/aerothemeplasma.desktop`, then log out
+and select **AeroThemePlasma (Global Tearing)**.
+
+AeroThemePlasma's installer may overwrite this session entry or install its own
+system libraries on update. Keep the original session file and your distribution
+packages available for rollback, and reapply the wrapper after Aero updates.
+
 ### Verify
 
 Enable the **Show FPS** desktop effect. A working global-tearing session shows
