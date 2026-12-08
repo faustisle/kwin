@@ -10,6 +10,15 @@ a window rule, or a particular focused application. It still depends on the
 output and DRM driver advertising async page-flip support; if async presentation
 is rejected, KWin falls back to synchronized presentation.
 
+## Tested with
+
+- KDE Plasma 6.8.3 / KWin 6.8.3
+- Plasma Login Manager 6.8.3
+- Arch Linux with Intel i915 (Intel UHD Graphics 620), atomic KMS and async page flips
+
+Both the regular Plasma global-tearing session and the AeroThemePlasma
+global-tearing session were tested with this setup.
+
 ## Build
 
 Install the same build dependencies as your distribution's KWin package, plus
